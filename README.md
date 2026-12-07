@@ -5,13 +5,33 @@ application on GitHub using the shared
 [`brpjerry/workflows`](https://github.com/brpjerry/workflows)
 reusable GitHub Actions workflows and tooling.
 
-The demo installs `package-example`, a Python command that prints a greeting;
-the packaging and release machinery itself is language-agnostic.
+Copy this flow when adding Arch packaging and standardized releases to a GitHub
+repository. The demo installs `package-example`, a Python command that prints a
+greeting; the packaging and release machinery itself is language-agnostic.
 
 ```sh
 package-example --name 'Arch user'
 # Hello, Arch user!
 ```
+
+## Ask for an application to be packaged
+
+Use this request, filling in the application and source:
+
+> Package APP from SOURCE using https://github.com/brpjerry/package-example.git
+> as the reference. Consume the shared brpjerry/workflows reusable workflows
+> (pinned by full commit SHA), follow the adaptation guide, preserve its build,
+> check, and release safeguards, add meaningful application and
+> installed-package tests, and set up `.github/workflows/ci.yml` and
+> `.github/workflows/release.yml`. Ask about unresolved source/version,
+> licensing, architecture, or service behavior decisions before implementing.
+
+Start with [the adaptation guide](docs/adapting.md). This demo packages one
+`any`-arch release package using `source-mode: archive` and a plain `VERSION`
+file; `brpjerry/workflows` also supports `x86_64` compiled packages,
+`Cargo.toml` / `pyproject.toml` / `CMakeLists.txt` / `package.json` /
+`tauri.conf.json` manifests, `prepare` and `git-local` source modes, split
+packages via composite actions, and cross-platform releases.
 
 ## Layout
 
@@ -24,6 +44,46 @@ package-example --name 'Arch user'
 | `.github/workflows/release.yml` | Thin tag/dispatch release workflow chaining `release-preflight.yml`, `ci.yml`, and `release-publish.yml` |
 | `release-notes/v0.1.0.md` | Optional per-tag release notes automatically picked up by `release-preflight.yml` |
 | `tests/test_app.py` | Application unit tests reused in CI, build `check()`, and against the installed binary in `check.sh` |
+
+## Flow
+
+All shared packaging, validation, preflight, and release safeguards live once in
+`brpjerry/workflows`:
+
+1. **Version sync & preflight:** On every PR and push, `preflight.py --check-sync`
+   verifies that the project's version manifest(s) and static `PKGBUILD` agree.
+   On release tags (`vX.Y.Z`, Arch rebuild `vX.Y.Z-N` with `N >= 2`, or
+   prerelease `vX.Y.Z-rc.1`), `release-preflight.yml` checks out the exact
+   tagged commit, validates tag/version alignment, locates optional
+   `release-notes/<tag>.md`, and computes `skip-ci`.
+   - Major releases (`vX.0.0`), prereleases, and manual dispatches with
+     `run-ci: true` run full CI (`test` + `makepkg check()` + `arch-check`).
+   - Minor/patch releases (`v0.Y.Z`, `vX.Y.Z` with `Y`/`Z` > 0) and Arch
+     rebuilds (`vX.Y.Z-N`) set `skip-ci=true`, skipping non-packaging tests and
+     passing `--nocheck` to `makepkg` while still running clean-container
+     `arch-check`. Preflight gates every `skip-ci=true` release on a completed
+     green `.github/workflows/ci.yml` run for the tagged commit or the merged PR
+     that produced it (excluding `workflow_call` runs and failing immediately on
+     a failed direct run).
+2. **Build container:** Exports committed `HEAD` cleanly (`source-mode: archive`,
+   `prepare`, or `git-local`) without `.git` credentials or dirty files, injects
+   deterministic `.source-revision`, substitutes `source.tar`'s SHA-256 into
+   `PKGBUILD`, stamps release `pkgver`/`pkgrel` when supplied, and builds as an
+   unprivileged user inside `docker.io/library/archlinux:base`.
+3. **Clean install check:** Installs only the built `.pkg.tar.zst` and its
+   declared runtime `depends` into a **fresh** `docker.io/library/archlinux:base`
+   container with zero workspace leakage. Verifies `.PKGINFO` license metadata,
+   `pacman -Qkk`, `/usr/share/doc/<pkgname>/source-revision`, and runs
+   `packaging/arch/check.sh` as unprivileged `tester` from `/tmp` **before**
+   installing verification tools (`namcap`, `desktop-file-utils`, `systemd`).
+   Then runs `namcap`, `desktop-file-validate`, and `systemd-analyze verify`
+   (asserting no unit was auto-enabled).
+4. **Verified GitHub Release publication:** Downloads `release-*` artifacts,
+   rejects stray `*-debug-*.pkg.tar.zst` packages, generates one unified sorted
+   `SHA256SUMS` ending with `# commit: <commit>`, verifies the remote tag ref
+   resolves to `commit`, uploads to a draft release, verifies every uploaded
+   asset's SHA-256 digest before flipping `draft=false`, and sets
+   `mark-latest: false` on Arch-only rebuild tags.
 
 ## Local build and checks
 
@@ -43,46 +103,21 @@ rm -rf dist && ../workflows/scripts/arch_build.sh
 CHECK_SOURCE_REVISION=true ../workflows/scripts/arch_check.sh
 ```
 
-All shared policy checks (version-sync and tag validation, deterministic
-`source.tar` staging, clean `archlinux:base` `pacman -U` + `pacman -Qkk`, SPDX
-license validation, `source-revision`, `namcap`, desktop/systemd validation,
-and digest-verified GitHub Release publication) live once in
-`brpjerry/workflows`.
+## GitHub setup and manual releases
 
-## GitHub Actions CI and releases
+Repository setup checklist for a new package repository:
 
-### `.github/workflows/ci.yml`
-Runs on `pull_request`, `push` to `main`, `workflow_dispatch`, and via
-`workflow_call` from `release.yml`:
-- **`test`:** runs `tests/test_app.py` (skipped when `release.yml` passes `skip-ci: true`).
-- **`arch-package`:** verifies `VERSION` matches `packaging/arch/PKGBUILD`, lints
-  `packaging/arch/check.sh` with `shellcheck`, builds the package in a clean
-  `archlinux:base` container, installs and verifies it in a fresh container
-  (`pacman -Qkk`, license, `source-revision`, `check.sh` as `tester` from
-  `/tmp`, `namcap`), and uploads the `.pkg.tar.zst` artifact.
+- Enable GitHub Actions and keep default `GITHUB_TOKEN` permissions read-only
+  (the workflows scope `actions: read` / `pull-requests: read` strictly to
+  `preflight` and `contents: write` strictly to `publish`).
+- Prefer **squash merges** on PRs against `main` so commits stay atomic and
+  easy to tag.
+- Pin every `brpjerry/workflows` reference across `.github/workflows/ci.yml` and
+  `.github/workflows/release.yml` to the same 40-character commit SHA.
+- Do not push directly to `main`; open a PR and wait for `.github/workflows/ci.yml`
+  to pass before merging and tagging.
 
-### `.github/workflows/release.yml`
-Runs on pushing a tag (`vX.Y.Z`, Arch rebuild `vX.Y.Z-N` with `N >= 2`, or
-prerelease `vX.Y.Z-rc.1`) or via manual `workflow_dispatch`:
-- **`preflight`:** checks out the tagged commit, validates the tag against
-  `VERSION` and `packaging/arch/PKGBUILD`, locates `release-notes/<tag>.md` if
-  present, and computes `skip-ci`.
-  - Major releases (`vX.0.0`), prereleases, and manual dispatches with
-    `run-ci: true` run full CI (`test` + `makepkg check()` + `arch-check`).
-  - Minor/patch releases (`v0.Y.Z`, `vX.Y.Z` with `Y`/`Z` > 0) and Arch
-    rebuilds (`vX.Y.Z-N`) set `skip-ci=true`, skipping `test` and passing
-    `--nocheck` to `makepkg` while still running `arch-check` (`pacman -Qkk`,
-    `check.sh`, `namcap`). Preflight gates every `skip-ci=true` release on a
-    completed green `.github/workflows/ci.yml` run for the tagged commit or the
-    merged PR that produced it.
-- **`ci`:** calls `./.github/workflows/ci.yml` in `release-mode: true` with the
-  validated `commit`, `pkgver`, `pkgrel`, and `skip-ci`.
-- **`publish`:** stages the release artifacts and unified `SHA256SUMS` onto a
-  draft GitHub Release, verifies every uploaded asset's SHA-256 digest and the
-  remote tag ref, and publishes (setting `mark-latest: false` on Arch-only
-  rebuild tags).
-
-To run or re-run a release manually (optionally forcing full CI):
+To run or re-run a release manually (optionally forcing full CI and `check()`):
 
 ```sh
 gh workflow run release.yml --ref v0.1.0 -f tag=v0.1.0
@@ -100,8 +135,12 @@ sudo pacman -U package-example-*.pkg.tar.zst
 package-example --name 'Arch user'
 ```
 
+The demo installs no service and writes no user configuration.
+
 See [docs/adapting.md](docs/adapting.md) and
 [`brpjerry/workflows/README.md`](https://github.com/brpjerry/workflows/blob/main/README.md)
 for adapting this template to a new repository.
 
-Licensed under WTFPL v2; see [LICENSE](LICENSE).
+The reference scripts and demo are licensed under WTFPL v2; see
+[LICENSE](LICENSE). Real applications and bundled dependencies must retain
+their own correct license metadata and notices when adapting this template.
