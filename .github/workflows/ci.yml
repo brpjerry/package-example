@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+      pkgver:
+        type: string
+        default: ''
+      pkgrel:
+        type: string
+        default: ''
+      release-mode:
+        type: boolean
+        default: false
+      skip-ci:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Unit tests
+    if: ${{ !inputs.skip-ci }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  arch-package:
+    uses: brpjerry/workflows/.github/workflows/arch-package.yml@6988ee9056ebf0b152e20ad6b1327476c2768080
+    with:
+      ref: ${{ inputs.ref }}
+      version-sync-manifest: VERSION
+      version-sync-pkgbuild: packaging/arch/PKGBUILD
+      source-mode: archive
+      pkgver: ${{ inputs.pkgver }}
+      pkgrel: ${{ inputs.pkgrel }}
+      nocheck: ${{ inputs.skip-ci == true }}
+      check-source-revision: true
+      release-mode: ${{ inputs.release-mode == true }}
