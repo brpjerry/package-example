@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""A deliberately small application for exercising the packaging pipeline."""
+import argparse
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--name', default='world', help='Who to greet')
+    args = parser.parse_args()
+    print(f'Hello, {args.name}!')
+
+
+if __name__ == '__main__':
+    main()

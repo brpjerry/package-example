@@ -1,0 +1,27 @@
+# brpjerry/workflows (source-mode: archive) exports HEAD as source.tar and fills in its checksum.
+# Release preflight verifies pkgver against VERSION and the release tag.
+pkgname=package-example
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Runnable reference for GitHub Arch packaging and brpjerry/workflows CI/release'
+arch=('any')
+url='https://github.com/brpjerry/package-example'
+license=('WTFPL')
+depends=('python')
+options=('!debug')
+source=('source.tar')
+sha256sums=('SKIP')
+
+check() {
+    cd "$srcdir/source"
+    python -B -m unittest discover -s tests -v
+}
+
+package() {
+    cd "$srcdir/source"
+    install -Dm755 src/package-example "$pkgdir/usr/bin/package-example"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 .source-revision "$pkgdir/usr/share/doc/$pkgname/source-revision"
+    install -Dm644 tests/test_app.py "$pkgdir/usr/share/doc/$pkgname/tests/test_app.py"
+}
