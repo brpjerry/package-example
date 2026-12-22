@@ -33,6 +33,7 @@ and releases to a `brpjerry/*` GitHub repository:
 | `packaging/arch/check.sh` | Offline functional smoke tests run as unprivileged `tester` from `/tmp` **before** verification tools (`namcap`, etc.) are installed (or set `check-script: none`) |
 | `.github/workflows/ci.yml` | Pin `brpjerry/workflows` to a full 40-character SHA; guard non-packaging test/lint jobs with `if: ${{ !inputs.skip-ci }}`; pass `nocheck: ${{ inputs.skip-ci == true }}` to `arch-package.yml` (or `actions/arch-build`) |
 | `.github/workflows/release.yml` | Pin `release-preflight.yml` and `release-publish.yml` to the same 40-character SHA; keep `actions: read` / `pull-requests: read` scoped to `preflight` and `contents: write` scoped to `publish`; set `manifest-path`, `pkgbuild-path`, `title`, and optional `require-notes` / `reject-arch-only` / `draft-only` |
+| `.github/dependabot.yml` | Nothing for GitHub Actions; add an entry for each package manager the application uses (`cargo`, `pip`, `npm`, ...) |
 | `release-notes/vX.Y.Z.md` | Optional per-tag release notes (or omit and let `release-publish.yml` auto-generate notes) |
 | `tests/` | Meaningful application tests; reuse against the installed executable where practical |
 | `README.md`, `LICENSE` | Real application usage, install/activation/migration notes, and actual license |
@@ -49,6 +50,25 @@ rg -n 'package-example' . .github
 ```
 
 Do not transplant the demo's tests or WTFPL license onto a real application.
+
+## Keep the pins up to date
+
+Dependabot opens a weekly PR when an action with version tags, such as
+`actions/checkout`, has a newer release. It proposes nothing for
+`brpjerry/workflows`: that repository has no version tags, and Dependabot only
+moves a commit pin when the action's repository has at least one. Updates to it
+reach your repository only when you move the pins yourself:
+
+```sh
+old=$(grep -rhoE 'brpjerry/workflows/[^@]+@[0-9a-f]{40}' .github/workflows | sed 's/.*@//' | sort -u)
+new=$(gh api repos/brpjerry/workflows/commits/main --jq .sha)
+echo "https://github.com/brpjerry/workflows/compare/$old...$new"
+sed -i -E "s#(brpjerry/workflows/[^@]+@)[0-9a-f]{40}#\\1$new#" .github/workflows/*.yml
+```
+
+Read the comparison for changed inputs or permissions, then open a PR and wait
+for CI. CI does not run `release-preflight.yml` or `release-publish.yml`, so
+check changes to those two with extra care before the next release.
 
 ## Build system examples
 

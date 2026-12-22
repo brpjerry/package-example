@@ -42,6 +42,7 @@ packages via composite actions, and cross-platform releases.
 | `packaging/arch/check.sh` | Unprivileged functional tests run as `tester` from `/tmp` in the clean validation container |
 | `.github/workflows/ci.yml` | Thin CI caller running unit tests and `brpjerry/workflows` `arch-package.yml` pinned by commit SHA |
 | `.github/workflows/release.yml` | Thin tag/dispatch release workflow chaining `release-preflight.yml`, `ci.yml`, and `release-publish.yml` |
+| `.github/dependabot.yml` | Weekly pull requests for newer versions of the actions the workflows use; `brpjerry/workflows` pins are [updated by hand](docs/adapting.md#keep-the-pins-up-to-date) |
 | `release-notes/v0.1.0.md` | Optional per-tag release notes automatically picked up by `release-preflight.yml` |
 | `tests/test_app.py` | Application unit tests reused in CI, build `check()`, and against the installed binary in `check.sh` |
 
@@ -114,8 +115,23 @@ Repository setup checklist for a new package repository:
   easy to tag.
 - Pin every `brpjerry/workflows` reference across `.github/workflows/ci.yml` and
   `.github/workflows/release.yml` to the same 40-character commit SHA.
+- Copy `.github/dependabot.yml`, and check that **Dependabot Updates** runs appear
+  in the **Actions** tab after it is merged. It does not update the
+  `brpjerry/workflows` pins; see
+  [Keep the pins up to date](docs/adapting.md#keep-the-pins-up-to-date).
 - Do not push directly to `main`; open a PR and wait for `.github/workflows/ci.yml`
-  to pass before merging and tagging.
+  to pass before merging and tagging. Enforce this with a branch ruleset under
+  **Settings > Rules > Rulesets > New ruleset > New branch ruleset**: set
+  enforcement to **Active**, target the default branch, and turn on **Restrict
+  deletions**, **Block force pushes**, **Require a pull request before merging**
+  (0 approvals if you work alone) and **Require status checks to pass** with
+  every check that CI shows on a PR (here `Unit tests` and
+  `arch-package / Arch package`).
+- Protect release tags with a tag ruleset (**New ruleset > New tag ruleset**):
+  set enforcement to **Active**, target the pattern `v*`, and turn on **Restrict
+  updates**, **Restrict deletions** and **Block force pushes**. A tag that was
+  pushed can then not be moved to another commit, and new tags can still be
+  pushed. Leave **Restrict creations** off, or you cannot release.
 
 To run or re-run a release manually (optionally forcing full CI and `check()`):
 
